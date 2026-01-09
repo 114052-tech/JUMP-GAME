@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Untitled</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>萬壑松風:李唐大冒險 - 手機修復版</title>
+<style>
+    body {
+        margin: 0; padding: 0; overflow: hidden;
+        background-color: #d2b48c;
+        font-family: "Microsoft JhengHei", sans-serif;
+        user-select: none; -webkit-user-select: none;
+        touch-action: none; /* 核心：禁止整個頁面的手勢干擾 */
+    }
+    canvas { display: block; z-index: 1; }
+    
+    #ui {
+        position: absolute; top: 10px; left: 10px;
+        color: #2c1e11; background: rgba(255, 255, 255, 0.7);
+        padding: 8px; border-radius: 5px; z-index: 10;
+        pointer-events: none;
+    }
+
+    #intro {
+        position: absolute; top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        text-align: center; background: white;
+        padding: 25px; border: 5px double #5d4037;
+        width: 85%; max-width: 350px; z-index: 100;
+    }
+
+    /* 按鈕容器：確保在畫布之上 */
+    #controls {
+        position: absolute; bottom: 40px; left: 0;
+        width: 100%; display: flex; justify-content: space-between;
+        padding: 0 25px; box-sizing: border-box; z-index: 200;
+    }
+
+    .btn-group { display: flex; gap: 15px; }
+
+    .ctrl-btn {
+        width: 75px; height: 75px;
+        background: rgba(93, 64, 55, 0.7);
+        border: 3px solid rgba(255,255,255,0.5);
+        border-radius: 50%;
+        display: flex; justify-content: center; align-items: center;
+        color: white; font-size: 32px; font-weight: bold;
+        /* 避免觸碰時產生半透明灰色方塊 */
+        -webkit-tap-highlight-color: transparent; 
+    }
+
+    /* 按下去時的視覺反饋 */
+    .ctrl-btn:active {
+        background: rgba(44, 30, 17, 0.9);
+        transform: scale(0.9);
+    }
+
+    button#startBtn {
+        padding: 12px 30px; font-size: 20px;
+        background: #5d4037; color: white; border: none;
+        border-radius: 25px; margin-top: 15px;
+    }
+</style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="score">收集筆墨: 0 / 10</div>
+    <div id="status">當前目標: 穿過山谷前往杭州</div>
+</div>
+
+<div id="intro">
+    <h2>萬壑松風:李唐大冒險</h2>
+    <p>踏上斧劈皴的山石，收集筆墨。<br><small>(建議橫螢幕遊玩)</small></p>
+    <button id="startBtn">進入畫境</button>
+</div>
+
+<div id="controls" style="display: none;">
+    <div class="btn-group">
+        <div class="ctrl-btn" id="btnLeft">←</div>
+        <div class="ctrl-btn" id="btnRight">→</div>
+    </div>
+    <div class="ctrl-btn" id="btnJump">↑</div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let gameActive = false;
+const keys = {};
+
+// 初始化畫布大小
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// 玩家設定
+const player = {
+    x: 80, y: 100, width: 30, height: 50,
+    vx: 0, vy: 0, grounded: false, score: 0
+};
+
+let platforms = [];
+let items = [];
+
+function initLevel() {
+    platforms = [];
+    items = [];
+    player.score = 0;
+    // 初始地面
+    platforms.push({x: 0, y: canvas.height - 80, width: 500, height: 100});
+    // 生成平台
+    for(let i = 0; i < 25; i++) {
+        let x = 600 + i * 280;
+        let y = canvas.height - 150 - Math.random() * 200;
+        let w = 150 + Math.random() * 100;
+        platforms.push({x: x, y: y, width: w, height: 500});
+        if(i % 2 === 0) items.push({x: x + w/2, y: y - 40, collected: false});
+    }
+}
+
+// 核心：修正後的按鍵監聽
+function setupControls() {
+    const setKey = (key, state) => { keys[key] = state; };
+
+    const bindBtn = (id, keyName) => {
+        const btn = document.getElementById(id);
+        // pointerdown 支援觸控與滑鼠
+        btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            setKey(keyName, true);
+        });
+        // pointerup 與 pointerleave 確保手指移開或滑出按鈕時停止
+        btn.addEventListener('pointerup', (e) => {
+            e.preventDefault();
+            setKey(keyName, false);
+        });
+        btn.addEventListener('pointerleave', (e) => {
+            e.preventDefault();
+            setKey(keyName, false);
+        });
+    };
+
+    bindBtn('btnLeft', 'ArrowLeft');
+    bindBtn('btnRight', 'ArrowRight');
+    bindBtn('btnJump', 'ArrowUp');
+
+    // 依然支援鍵盤
+    window.addEventListener('keydown', (e) => setKey(e.code, true));
+    window.addEventListener('keyup', (e) => setKey(e.code, false));
+}
+
+function update() {
+    if(!gameActive) return;
+
+    if (keys['ArrowRight']) player.vx = 5;
+    else if (keys['ArrowLeft']) player.vx = -5;
+    else player.vx *= 0.8;
+
+    if (keys['ArrowUp'] && player.grounded) {
+        player.vy = -14;
+        player.grounded = false;
+    }
+
+    player.vy += 0.6; // 重力
+    player.x += player.vx;
+    player.y += player.vy;
+
+    // 畫面捲動
+    if(player.x > canvas.width / 2) {
+        let diff = player.x - canvas.width / 2;
+        player.x = canvas.width / 2;
+        platforms.forEach(p => p.x -= 5);
+        items.forEach(i => i.x -= 5);
+    }
+
+    // 碰撞偵測
+    player.grounded = false;
+    platforms.forEach(p => {
+        if (player.x < p.x + p.width && player.x + player.width > p.x &&
+            player.y + player.height > p.y && player.y + player.height < p.y + 30) {
+            player.y = p.y - player.height;
+            player.vy = 0;
+            player.grounded = true;
+        }
+    });
+
+    // 收集
+    items.forEach(item => {
+        if(!item.collected && Math.abs(player.x - item.x) < 30 && Math.abs(player.y - item.y) < 40) {
+            item.collected = true;
+            player.score++;
+            document.getElementById('score').innerText = `收集筆墨: ${player.score} / 10`;
+        }
+    });
+
+    // 掉落
+    if(player.y > canvas.height) {
+        player.x = 80; player.y = 100; player.vy = 0;
+        initLevel();
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // 繪製山石
+    platforms.forEach(p => {
+        ctx.fillStyle = '#5d4037';
+        ctx.fillRect(p.x, p.y, p.width, p.height);
+        // 簡單的斧劈紋路繪製
+        ctx.strokeStyle = '#2c1e11';
+        for(let i=0; i<p.width; i+=15) {
+            ctx.beginPath();
+            ctx.moveTo(p.x + i, p.y);
+            ctx.lineTo(p.x + i - 5, p.y + 20);
+            ctx.stroke();
+        }
+    });
+
+    // 繪製筆墨
+    items.forEach(item => {
+        if(!item.collected) {
+            ctx.font = '24px serif';
+            ctx.fillText('✒️', item.x, item.y);
+        }
+    });
+
+    // 繪製李唐
+    ctx.fillStyle = '#f5f5dc';
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+    ctx.fillStyle = '#000';
+    ctx.font = '14px serif';
+    ctx.fillText('李唐', player.x, player.y - 5);
+
+    if(gameActive) requestAnimationFrame(draw);
+    update();
+}
+
+// 點擊開始按鈕
+document.getElementById('startBtn').addEventListener('click', () => {
+    document.getElementById('intro').style.display = 'none';
+    document.getElementById('controls').style.display = 'flex';
+    gameActive = true;
+    initLevel();
+    setupControls();
+    draw();
+});
+</script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
